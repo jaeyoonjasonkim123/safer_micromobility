@@ -321,7 +321,7 @@ def extract_blink_features(window_df: pd.DataFrame, window_length: int) -> dict[
 def label_window(labels_df: pd.DataFrame | None, start: pd.Timestamp, end: pd.Timestamp) -> dict[str, float]:
     if labels_df is None or labels_df.empty:
         return {}
-    window_labels = labels_df[(labels_df.index >= start) & (labels_df.index < end)]["Stress Level"].dropna()
+    window_labels = labels_df[(labels_df.index >= start) & (labels_df.index < end)]["Stress Level" if "Stress Level" in labels_df.columns else "Stress_Level"].dropna()
     if window_labels.empty:
         return {"stress_label": np.nan}
     return {"stress_label": float(window_labels.mean())}
