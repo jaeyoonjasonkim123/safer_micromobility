@@ -29,7 +29,7 @@ For each labeled session, the script:
 6. maps video-feedback labels into windows using overlap with `Actual Timestamp`
 
 ## Alignment Logic
-This release uses feature-level implicit synchronization rather than raw-sample timestamp matching across devices.
+This release uses feature extraction within common timestamp windows as a means of feature-level synchronization, rather than raw-sample timestamp matching across devices.
 
 This pipeline does not synchronize raw sensor streams by matching individual timestamps across devices. Instead, it performs alignment at the feature-window level.
 
@@ -37,7 +37,7 @@ For each session, the code first defines a shared sequence of sliding time windo
 
 Because all modality-specific features for a given output row are derived from the same `window_start` and `window_end`, the resulting feature table is temporally aligned across modalities without requiring one-to-one matching of raw timestamps. This is what we refer to as implicit synchronization. The alignment therefore occurs through shared window boundaries rather than through direct timestamp correspondence among raw sensor samples.
 
-In other words, the pipeline synchronizes modalities by summarizing them over identical time windows, not by forcing raw samples from different devices to match exactly in time.
+In other words, the pipeline combines modality-specific features extracted within identical timestamp windows without matching individual raw samples across devices.
 
 ## What This Release Does Not Do
 - it does not reproduce the full internal project
@@ -93,13 +93,13 @@ Window-level labels are derived from `video_feedback.csv`.
 
 Current starter-release behavior:
 - the script selects all rows in `video_feedback.csv` whose `Actual Timestamp` falls within a given window
-- if one or more label rows fall inside that window, their `Stress Level` values are averaged and stored as `stress_label`
+- if one or more label rows fall inside that window, their `Stress Level` or `Stress_Level` values are averaged and stored as `stress_label`
 - if no label rows fall inside that window, `stress_label` is left empty (`NaN`)
 
 If you want the release to use a different rule, such as nearest-label assignment or max-label assignment, that can be changed explicitly in the code and documented here.
 
 ## Missing Data Behavior
-- if an entire condition folder is missing for a participant, that session is treated as not completed
+- if an entire condition folder is missing for a participant, that condition is unavailable in the public release; its absence does not establish whether the ride was completed.
 - if a modality is missing within an existing participant-condition folder, the script still processes the session and leaves that modality’s feature columns absent for that output
 - label discovery is driven by the presence of `video_feedback.csv`
 
