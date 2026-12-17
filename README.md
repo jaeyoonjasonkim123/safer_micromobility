@@ -28,16 +28,19 @@ For each labeled session, the script:
 5. aligns all features on common `window_start` and `window_end`
 6. maps video-feedback labels into windows using overlap with `Actual Timestamp`
 
-## Alignment Logic
-This release uses feature extraction within common timestamp windows as a means of feature-level synchronization, rather than raw-sample timestamp matching across devices.
+## Temporal Alignment and Window-Based Feature Extraction
 
-This pipeline does not synchronize raw sensor streams by matching individual timestamps across devices. Instead, it performs alignment at the feature-window level.
+Files belonging to the same ride are linked by participant identifier and riding condition. The pipeline converts smartphone and eye-tracker timestamps from Unix nanoseconds and smartwatch and stress-annotation timestamps from Unix microseconds into a common UTC datetime representation.
 
-For each session, the code first defines a shared sequence of sliding time windows using a fixed window length of `60` seconds and a step size of `1` second by default. For every window, the pipeline independently selects all smartwatch samples, eye-tracker samples, smartphone accelerometer samples, and video-feedback annotations whose timestamps fall within that same interval. Features are then computed separately within each modality using only the data contained in that interval.
+Timestamp conversion standardizes the representation of time but does not correct clock offsets or drift between independently recording devices. Cross-device timing errors and the temporal correspondence between retrospective stress annotations and individual sensor events have not been quantified.
 
-Because all modality-specific features for a given output row are derived from the same `window_start` and `window_end`, the resulting feature table is temporally aligned across modalities without requiring one-to-one matching of raw timestamps. This is what we refer to as implicit synchronization. The alignment therefore occurs through shared window boundaries rather than through direct timestamp correspondence among raw sensor samples.
+For each session, the pipeline determines the overlapping time interval of the available continuous sensor streams. By default, it generates sliding windows of `60` seconds with a step size of `1` second. Each window follows a half-open interval `[window_start, window_end)`, including observations at the start and excluding observations at the end.
 
-In other words, the pipeline combines modality-specific features extracted within identical timestamp windows without matching individual raw samples across devices.
+Features are calculated separately for each available modality using common window boundaries. The resulting feature tables support window-based multimodal analysis without requiring one-to-one matching of raw sensor samples.
+
+Retrospective stress ratings are aggregated using the arithmetic mean of entries whose `Actual Timestamp` falls within each window. Windows containing no new rating entries receive a missing value (`NaN`). The pipeline does not carry previous ratings forward.
+
+Researchers requiring precise temporal correspondence between sensor measurements and annotated events should independently assess temporal alignment and account for potential timing uncertainty.
 
 ## What This Release Does Not Do
 - it does not reproduce the full internal project
@@ -96,7 +99,6 @@ Current starter-release behavior:
 - if one or more label rows fall inside that window, their `Stress Level` or `Stress_Level` values are averaged and stored as `stress_label`
 - if no label rows fall inside that window, `stress_label` is left empty (`NaN`)
 
-If you want the release to use a different rule, such as nearest-label assignment or max-label assignment, that can be changed explicitly in the code and documented here.
 
 ## Missing Data Behavior
 - if an entire condition folder is missing for a participant, that condition is unavailable in the public release; its absence does not establish whether the ride was completed.
