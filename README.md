@@ -1,113 +1,67 @@
-# Public Dataset Code Release
+# E-scooter sensor features and retrospective stress ratings
 
-This folder contains a standalone starter pipeline for the released e-scooter dataset. It is intentionally isolated from the full internal repository and only supports the public raw-data structure:
+This repository provides a Python example for **version 3** of the [Multimodal Micromobility Stress Dataset](https://doi.org/10.6084/m9.figshare.31868863). Use the version with `ride_timing_summary.csv` and ride-relative time fields. The record DOI may point to a different version. The command below verifies the v3 ZIP by SHA-256.
 
-`raw_data/P<participant_id>/<modality>/<condition>/...`
+The software reads sensor exports and reconstructed annotations, extracts features and calculates an entry-based rating mean. It does not reconstruct camera clocks from source footage or train a prediction model. The files needed to run the example are in the data archive. No participant data are distributed here.
 
-## Purpose
-The code reads the downloaded files and creates a window-aligned feature table that can be used for downstream analysis.
+## Run and verify
 
-It supports:
-- smartwatch raw files (`eda.csv`, `bvp.csv`, `temp.csv`, `accelerometer.csv`)
-- eye-tracker raw files (`gaze.csv`, `fixations.csv`, `blinks.csv`, `pupil_diameter.csv`)
-- smartphone accelerometer files (`accelerometer.csv`)
-- video-feedback label files (`video_feedback.csv`)
-
-It outputs:
-- one aligned CSV per participant-condition session
-- one row per time window
-- modality-specific feature columns
-- one window-level stress-label column from `video_feedback.csv`
-
-## What This Release Does
-For each labeled session, the script:
-1. loads the available raw modality files
-2. converts device timestamps to UTC datetimes
-3. builds shared sliding windows across the overlapping session interval
-4. computes core per-window features for each available modality
-5. aligns all features on common `window_start` and `window_end`
-6. maps video-feedback labels into windows using overlap with `Actual Timestamp`
-
-## Temporal Alignment and Window-Based Feature Extraction
-
-Files belonging to the same ride are linked by participant identifier and riding condition. The pipeline converts smartphone and eye-tracker timestamps from Unix nanoseconds and smartwatch and stress-annotation timestamps from Unix microseconds into a common UTC datetime representation.
-
-Timestamp conversion standardizes the representation of time but does not correct clock offsets or drift between independently recording devices. Cross-device timing errors and the temporal correspondence between retrospective stress annotations and individual sensor events have not been quantified.
-
-For each session, the pipeline determines the overlapping time interval of the available continuous sensor streams. By default, it generates sliding windows of `60` seconds with a step size of `1` second. Each window follows a half-open interval `[window_start, window_end)`, including observations at the start and excluding observations at the end.
-
-Features are calculated separately for each available modality using common window boundaries. The resulting feature tables support window-based multimodal analysis without requiring one-to-one matching of raw sensor samples.
-
-Retrospective stress ratings are aggregated using the arithmetic mean of entries whose `Actual Timestamp` falls within each window. Windows containing no new rating entries receive a missing value (`NaN`). The pipeline does not carry previous ratings forward.
-
-Researchers requiring precise temporal correspondence between sensor measurements and annotated events should independently assess temporal alignment and account for potential timing uncertainty.
-
-## What This Release Does Not Do
-- it does not reproduce the full internal project
-- it does not require the full project configuration system
-- it does not include model training or mixed-effects analysis
-- it does not reconstruct unavailable modalities
-- it does not perform raw-signal synchronization across devices
-
-## Dependencies
-Install the minimal dependencies with:
+Use Python 3.10 or later in a virtual environment. From the folder containing `process_session.py`, run the synthetic tests and then the full release check. Replace the example paths with local paths. Use a different new or empty output directory for each run, outside the dataset.
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m unittest -v
+python process_session.py --dataset-root /data/Multimodal_Dataset.zip --verify-v3 --output-dir ./primary
 ```
 
-## Usage
-Process one session:
+For an optional sensitivity analysis that also uses provisional rating times, run the second command separately.
 
 ```bash
-python process_session.py \
-  --dataset-root /path/to/Multimodal_Dataset \
-  --participant-id P2025001 \
-  --condition roadway \
-  --window-length 60 \
-  --step-size 1 \
-  --output-dir ./outputs
+python process_session.py --dataset-root /data/Multimodal_Dataset.zip --verify-v3 --include-provisional --output-dir ./sensitivity
 ```
 
-Process every labeled session:
+Both runs retain the sensor features for every ride. The default run suppresses rating means on four rides with provisional times. One further ride has no usable source video for alignment and no rating file. Its rating means remain missing in both runs. The summary identifies the three route-based estimates with ambiguous motion matches, so users can also assess their influence separately.
+
+| Expected output | Default | Include provisional |
+| --- | ---: | ---: |
+| Rides processed | 66 | 66 |
+| Rides with a rating mean in at least one window | 61 | 65 |
+| Riders contributing to those means | 36 | 37 |
+| Total windows | 72,861 | 72,861 |
+| Windows with a rating mean | 58,332 | 62,666 |
+| Windows without a rating mean | 14,529 | 10,195 |
+
+The reference run used Python 3.14.2, NumPy 2.4.1, pandas 3.0.0 and SciPy 1.17.0. The ZIP SHA-256 is `402c65cd5b82fbe440bd638b02977fed7bfaa5b97b6f526d0bee3bf5e3bc028d`.
+
+## Process a subset or change the windows
+
+Use the original v3 ZIP, its extracted `Multimodal_Dataset` folder or the `raw_data` folder with its timing summary in the parent directory. A single ride requires both key fields from the summary. For instance, the following commands process one ride and all rides with a custom window length, respectively.
 
 ```bash
-python process_session.py \
-  --dataset-root /path/to/Multimodal_Dataset \
-  --all-sessions \
-  --window-length 60 \
-  --step-size 1 \
-  --output-dir ./outputs
+python process_session.py --dataset-root /data/Multimodal_Dataset --participant-id P001 --condition roadway --output-dir ./one_ride
+python process_session.py --dataset-root /data/Multimodal_Dataset.zip --all-sessions --window-length 30 --step-size 5 --output-dir ./custom
 ```
 
-## Output Schema
-Each output CSV contains:
-- `participant_id`
-- `condition`
-- `window_start`
-- `window_end`
-- `window_length_seconds`
-- `step_size_seconds`
-- prefixed feature columns such as `eda_*`, `temp_*`, `sw_acc_*`, `mobile_acc_*`, `hr_*`, `hrv_*`, `gaze_*`, `fixation_*`, `pupil_*`, and `blink_*`
-- `stress_label`
+The optional `--workers 4` setting processes up to four rides concurrently. The default is one. Reserve `--verify-v3` for the original ZIP and standard 60-second windows with a one-second step. An extracted folder permits a metric comparison but cannot establish archive identity.
 
-## Label Logic
-Window-level labels are derived from `video_feedback.csv`.
+## How windows and ratings are defined
 
-Current starter-release behavior:
-- the script selects all rows in `video_feedback.csv` whose `Actual Timestamp` falls within a given window
-- if one or more label rows fall inside that window, their `Stress Level` or `Stress_Level` values are averaged and stored as `stress_label`
-- if no label rows fall inside that window, `stress_label` is left empty (`NaN`)
+- The program uses signed integer offsets on the common ride clock. Phone and eye-tracker times use nanoseconds. Wrist and rating times use microseconds. The program converts these units to nanoseconds without changing the relative timing. The clock is local to each ride.
+- The first window starts at the latest start time among usable continuous streams. These are phone acceleration, wrist acceleration, electrodermal activity, temperature, blood volume pulse, gaze with valid coordinates, and pupil diameter where available. Windows end no later than the earliest stream end. Time ranges can include gaps.
+- A window includes its start and excludes its end. The example takes the arithmetic mean of the ratings entered within it. A window with no new entry has a missing mean. The example does not carry a previous rating forward. It keeps the duplicate row and uses a stable time sort after recording input-order checks.
+- Ratings are retrospective ordinal reports. Averaging their entries is a descriptive choice. For a duration-weighted estimate, reconstruct a separate step function from the ordered entries and leave the time before the first report unlabeled.
+- Adjacent default windows share 59 seconds of measurements and may reuse the same ratings. Separate riders across training and evaluation sets when studying generalization to new people.
 
+## Measurements and missingness
 
-## Missing Data Behavior
-- if an entire condition folder is missing for a participant, that condition is unavailable in the public release; its absence does not establish whether the ride was completed.
-- if a modality is missing within an existing participant-condition folder, the script still processes the session and leaves that modality’s feature columns absent for that output
-- label discovery is driven by the presence of `video_feedback.csv`
+Phone and wrist accelerometers differ in location and units. Electrodermal summaries use a trailing five-sample mean within the window and a residual. Sample-index slopes and peak summaries are examples. Detected peaks of the wrist blood volume pulse provide pulse intervals. The example supplies no ECG verification or frequency-domain estimates.
 
-## Notes
-- the aligned windows are generated from the overlapping time span of the available continuous sensor streams for each session
-- the default public configuration uses a `60`-second window and `1`-second step
-- window-level labels are derived from `video_feedback.csv` rows whose `Actual Timestamp` falls within each window
-- when multiple stress-label rows fall in the same window, the current starter release stores their mean as `stress_label`
-- this starter release is intended to provide a reproducible pathway from raw released files to aligned feature tables without exposing the full internal codebase
+Gaze summaries require finite coordinate pairs and use the wear flag where present. A file with only time and wear information contributes to the timing audit only. Empty event exports are treated as missing. Fixations and blinks are assigned by event onset and retain their full duration. The gaze entropy calculation uses a five-by-five grid fitted to the observed fixation range in each window. Eye-tracker IMU and saccade files are included in the inventory only.
+
+## Outputs
+
+- `*_aligned_features.csv` contains the participant code, condition, timing status, window bounds in nanoseconds, window settings, available features and `stress_label`. The field `ratings_used` indicates whether the ride's annotations were enabled. An enabled ride can still have missing means in individual windows.
+- `session_audit.csv` gives coverage, file and processing status, timing flags, missing counts and errors by ride. A status of `ok` means the selected processing policy was successfully applied, including planned suppression of ratings.
+- `verification.json` reports package versions, overall counts, and requested release checks. A `MATCH` verifies the archive digest, programmed counts and summary metrics. It does not measure physical synchronization accuracy. Exit status 0 indicates success, 1 flags a result for review, and 2 indicates a setup or input error.
+
+For older analyses, preserve the original dataset and matching code revision together. Recompute labels from version 3 before analyzing the updated data. The repository license applies to the software. The data record specifies the terms for dataset reuse.
